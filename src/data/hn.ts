@@ -216,11 +216,13 @@ interface AlgoliaHit {
 }
 
 /**
- * The stories posted between two moments (seconds, UTC) that have at least `minPoints`, the
- * most upvoted first.
+ * The stories posted between two moments (seconds, UTC) that have at least `minPoints` and
+ * `minComments`, the most upvoted first.
  */
-export async function fetchPosted(from: number, to: number, minPoints: number): Promise<number[]> {
-  const filters = encodeURIComponent(`created_at_i>=${from},created_at_i<${to},points>=${minPoints}`);
+export async function fetchPosted(from: number, to: number, minPoints: number, minComments: number): Promise<number[]> {
+  const filters = encodeURIComponent(
+    `created_at_i>=${from},created_at_i<${to},points>=${minPoints},num_comments>=${minComments}`,
+  );
   const url = `${ALGOLIA}/search?tags=story&numericFilters=${filters}&hitsPerPage=1000&attributesToRetrieve=points&attributesToHighlight=`;
   const data = await getJson<{ hits: { objectID: string; points?: number | null }[] }>(url, 20_000);
   return data.hits.sort((a, b) => (b.points ?? 0) - (a.points ?? 0)).map((h) => Number(h.objectID));

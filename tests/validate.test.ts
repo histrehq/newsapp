@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DigestError, validateDigest } from '../src/data/validate';
+import { DigestError, countOnce, validateDigest } from '../src/data/validate';
 
 // Five comments by four people; the model refers to them as 1..5.
 const comments = [
@@ -30,10 +30,38 @@ describe('validateDigest', () => {
     expect(d.findings.map((f) => f.id)).toEqual(['f1', 'f2']);
     expect(d.findings[0]).toMatchObject({ comments: [101, 103], people: 1, basis: 'sourced', corrects: true });
     expect(d.findings[1]).toMatchObject({ comments: [102], corrects: false, dispute: 'A reply says it was one year.' });
-    expect(d.usual[0]).toMatchObject({ id: 'u1', label: 'Whether X is hype', comments: [104], people: 1 });
+    // An argument of one comment is not a usual argument: it is listed with the rest.
+    expect(d.usual).toEqual([]);
     expect(d.rest[0]).toMatchObject({ id: 'r1', label: 'The logo', line: '' });
+    expect(d.rest[1]).toMatchObject({ id: 'u1', label: 'Whether X is hype', line: '', comments: [104], people: 1 });
     expect(d.noContent).toEqual([105]);
     expect(d.notSummarised).toEqual([]);
+  });
+
+  it('counts a comment once: not in a usual argument when it carries a finding', () => {
+    const many = Array.from({ length: 9 }, (_, i) => ({ id: 201 + i, author: `p${i}`, html: 'x' }));
+    const d = validateDigest(
+      reply({
+        findings: [{ text: 'A fact.', basis: 'asserted', comments: [1, 2] }],
+        deeper: [],
+        usual: [
+          { label: 'The same two again', line: 'Said twice.', comments: [1, 2] },
+          { label: 'A real argument', line: 'Both sides.', comments: [2, 3, 4, 5, 6] },
+          { label: 'A short one', line: 'Two people.', comments: [7, 8] },
+        ],
+        rest: [{ label: 'Other', comments: [5, 9] }],
+        none: [],
+      }),
+      many,
+    );
+    expect(d.usual.map((g) => [g.label, g.comments, g.people])).toEqual([['A real argument', [203, 204, 205, 206], 4]]);
+    expect(d.rest.map((g) => [g.label, g.line, g.comments])).toEqual([
+      ['Other', '', [209]],
+      ['A short one', '', [207, 208]],
+    ]);
+    expect(d.notSummarised).toEqual([]);
+    // Doing it again changes nothing, so it is safe on a stored digest.
+    expect(countOnce(d)).toEqual(d);
   });
 
   it('keeps the order the model gave the findings', () => {

@@ -74,9 +74,10 @@ positions was built with the first digest design and dropped with it).
   arrows, step through the last seven days. There is no list of editions and
   nothing older to scroll into.
 - An edition is made once, when it falls due or the app is next opened, and
-  never changes. It holds the stories posted since the edition before, the
-  most upvoted first. A story waits a few hours after posting, so that its
-  discussion has formed.
+  never changes. It holds the stories posted since the edition before that
+  have 50 points or more and a thread large enough to distil (40 comments
+  unless changed), the most upvoted first. A story waits a few hours
+  after posting, so that its discussion has formed.
 - **Nothing big is missed.** A story that was small when its own edition was
   made, or whose edition was never made, is carried by a later edition once
   it has risen, and is marked with the day it is from.
@@ -142,13 +143,19 @@ Rules for distilling a thread:
    count.
 7. **Nothing disappears.** Everything opens its source comments; what was
    left out is counted.
+8. **Each thing is said once.** The gist does not repeat a finding. A
+   comment counts in one place: a finding before a usual argument, a usual
+   argument before the rest. A usual argument has three comments or more.
 
 The app validates the model's answer before showing it: cited comments must
 exist, and links are read from the comments, never taken from the model.
+Rule 8 is enforced here too, and on stored digests when they are read.
 
-Distilling runs when a thread is opened (above a size threshold), and for
-the next story in the list while the current one is read, so that it is
-ready. Both are settings. A **daily budget** stops all model requests once
+Distilling runs when a thread is opened (above a size threshold, 40
+comments unless changed), and for the next story in the list while the
+current one is read, so that it is ready. Both are settings. A thread under
+the threshold opens on its comments, which are quicker to read than a digest
+of them; it can still be distilled by hand. A **daily budget** stops all model requests once
 the last 24 hours have cost the set amount.
 
 ## 5. Reading

@@ -543,7 +543,11 @@ class AppState {
       }
       this.digest = digest;
       if (running) this.distilling = { phase: 'sending', chars: 0, since: Date.now() };
-      this.view = lastView ?? (digest || this.keyPresent ? 'digest' : 'original');
+      // A thread too small to distil unasked is quicker read than distilled: show its comments.
+      // A thread not yet cached arrives later; until then the list's count is what is known.
+      const count = thread?.story.comments ?? listed?.comments ?? Infinity;
+      const small = !running && count < this.settings.autoDistilMin;
+      this.view = lastView ?? (digest || (this.keyPresent && !small) ? 'digest' : 'original');
       this.startReading(id);
       void this.loadArticle(id);
       this.distilAhead(id);

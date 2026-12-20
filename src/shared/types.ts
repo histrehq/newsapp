@@ -37,7 +37,7 @@ export interface Story {
 /** A story waits this long after it is posted, so that its discussion has had time to form. */
 export const EDITION_LAG = 4 * 3600;
 /** A story needs this many points to be taken into an edition. */
-export const EDITION_FLOOR = 40;
+export const EDITION_FLOOR = 50;
 /** A story that missed its own edition is carried by a later one once it has this many points, */
 export const EDITION_LATE = 100;
 /** for this long after it was posted. */

@@ -223,6 +223,17 @@
           the thread's public text to DeepSeek.
         </p>
         <button class="btn primary" onclick={() => (app.overlay = 'settings')}>Add a key in Settings</button>
+      {:else if !app.digestError && (story?.comments ?? 0) < app.settings.autoDistilMin}
+        <p class="lead">{plural(story?.comments ?? 0, 'comment')}: quicker to read than to distil.</p>
+        <p class="sub">
+          Threads are distilled from {app.settings.autoDistilMin} comments; a digest of fewer mostly repeats
+          them. You can change this in
+          <button class="link" onclick={() => (app.overlay = 'settings')}>Settings</button>.
+        </p>
+        <button class="btn primary" onclick={() => app.setView('original')}>Read the comments</button>
+        {#if (app.thread?.comments.length ?? 0) >= 3}
+          <button class="link" onclick={() => app.distil()}>Distil anyway</button>
+        {/if}
       {:else}
         <p class="lead">This thread is not distilled yet.</p>
         {#if app.digestError}<p class="sub bad">{app.digestError}</p>{/if}
@@ -480,6 +491,9 @@
     margin: 0 0 16px;
     max-width: 56ch;
     color: var(--muted);
+  }
+  .start .btn + .link {
+    margin-left: 16px;
   }
   .bar {
     height: 2px;

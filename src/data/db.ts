@@ -22,6 +22,7 @@ import {
   type Story,
   type View,
 } from '@shared/types';
+import { countOnce } from './validate';
 import { escapeHtml, htmlToText } from './text';
 
 const SCHEMA = `
@@ -551,7 +552,7 @@ export class Store {
       this.db.prepare('SELECT statement FROM flag WHERE root = ?').all(root) as { statement: string }[]
     ).map((f) => f.statement);
     return {
-      ...body,
+      ...countOnce(body),
       root,
       snapshotComments: row.snapshot,
       people: row.people,

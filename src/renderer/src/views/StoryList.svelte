@@ -65,6 +65,8 @@
       return { kind: 'held', text: `In ${/^(This|Yesterday)/.test(name) ? name.toLowerCase() : name}'s edition` };
     }
     if (story.points < EDITION_FLOOR) return { kind: 'small', text: `Under ${EDITION_FLOOR} points so far` };
+    const enough = app.settings.autoDistilMin;
+    if (story.comments < enough) return { kind: 'small', text: `Under ${enough} comments so far` };
     const next = app.comingSlots[0];
     // Posted before the next edition's own hours: it is carried only once it has risen.
     if (story.created < app.dueSlots[0].at - EDITION_LAG) {
@@ -192,7 +194,7 @@
           <p class="standing num">
             Of these {Math.min(app.liveShown, app.stories.length)}: {standing.held} already in an edition,
             {standing.coming} in line for one, {standing.small} not in line. A story that reaches
-            {EDITION_LATE} points is always carried by an edition.
+            {EDITION_LATE} points and {app.settings.autoDistilMin} comments is always carried by an edition.
           </p>
         {/if}
       </header>

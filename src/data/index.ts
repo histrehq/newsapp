@@ -376,12 +376,13 @@ let editionMaking: number | null = null;
  * The stories of the edition due at `due`. First those posted since the edition before,
  * the most upvoted first. Then, if there is room, older stories no edition has held that
  * have risen since: so that a story which was small when its own edition was made, or
- * whose edition was never made, is still delivered.
+ * whose edition was never made, is still delivered. A story whose thread is too small to
+ * distil is in neither: an edition holds discussions, and that one is not one yet.
  */
 async function editionStories(previous: number, due: number): Promise<Story[]> {
   const take = async (from: number, to: number, floor: number, room: number): Promise<number[]> => {
     if (room <= 0) return [];
-    const ids = await fetchPosted(from, to, floor);
+    const ids = await fetchPosted(from, to, floor, store.settings().autoDistilMin);
     const used = store.inEditions(ids);
     return ids.filter((id) => !used.has(id)).slice(0, room);
   };

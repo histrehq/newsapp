@@ -22,6 +22,8 @@ export class DigestError extends Error {}
 const MAX_FINDINGS = 8;
 const MAX_POINTERS = 6;
 const MAX_USUAL = 10;
+/** A usual argument has at least this many comments of its own; a smaller one is listed with the rest. */
+const MIN_USUAL = 3;
 const MAX_LINKS = 3;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -42,6 +44,32 @@ function linksIn(html: string): string[] {
   return [...html.matchAll(/<a\b[^>]*\bhref="([^"]*)"/gi)]
     .map((m) => decodeEntities(m[1]))
     .filter((url) => /^https?:\/\//i.test(url));
+}
+
+/**
+ * Makes every comment count once, so that the digest does not say a thing twice. A comment
+ * that carries a finding or a pointer is taken out of the usual arguments, and one in a
+ * usual argument out of the rest. A usual argument left with fewer than three comments is
+ * listed with the rest, without its sentence. Applied to a new digest, and to stored ones
+ * when they are read, since those were made before this rule.
+ */
+export function countOnce<T extends Pick<DigestBody, 'findings' | 'deeper' | 'usual' | 'rest'>>(body: T): T {
+  const taken = new Set([...body.findings, ...body.deeper].flatMap((s) => s.comments));
+  const usual: Group[] = [];
+  const small: Group[] = [];
+  for (const g of body.usual) {
+    const own = g.comments.filter((id) => !taken.has(id));
+    if (own.length >= MIN_USUAL) usual.push({ ...g, comments: own });
+    else if (own.length > 0) small.push({ ...g, line: '', comments: own });
+  }
+  for (const g of usual) g.comments.forEach((id) => taken.add(id));
+  const rest: Group[] = [];
+  for (const g of [...body.rest, ...small]) {
+    const own = g.comments.filter((id) => !taken.has(id));
+    if (own.length > 0) rest.push({ ...g, comments: own });
+  }
+  usual.sort((a, b) => b.comments.length - a.comments.length);
+  return { ...body, usual, rest };
 }
 
 /**
@@ -129,8 +157,10 @@ export function validateDigest(raw: unknown, comments: CommentRef[]): DigestBody
     }
     return out.sort((a, b) => b.comments.length - a.comments.length);
   };
-  const usual = groups(raw.usual, 'u', MAX_USUAL);
-  const rest = groups(raw.rest, 'r', Infinity);
+  const once = countOnce({ findings, deeper, usual: groups(raw.usual, 'u', MAX_USUAL), rest: groups(raw.rest, 'r', Infinity) });
+  const recount = (g: Group): Group => ({ ...g, people: people(g.comments) });
+  const usual = once.usual.map(recount);
+  const rest = once.rest.map(recount);
 
   const noContent = toIds(raw.none).filter((id) => !cited.has(id));
   const accounted = new Set([...cited, ...noContent]);

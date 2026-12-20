@@ -152,6 +152,7 @@
         />
         <span>comments</span>
       </label>
+      <p class="help">Editions leave out stories with fewer comments than this, however many points they have.</p>
       <label class="field">
         <span>Model</span>
         <input

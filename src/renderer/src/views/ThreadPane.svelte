@@ -125,6 +125,17 @@
     min-height: 0;
     background: var(--surface);
   }
+  /* Everything written in this pane can be selected and copied; its controls cannot. */
+  .pane {
+    user-select: text;
+    cursor: auto;
+  }
+  .pane :global(.btn),
+  .pane :global(.star),
+  .pane :global(.views button) {
+    user-select: none;
+    cursor: default;
+  }
   .bar {
     min-height: var(--bar);
     -webkit-app-region: drag;
