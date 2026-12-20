@@ -1,0 +1,186 @@
+/* Tokens. The paper is a cool grey-green; the record (what was distilled) is set in
+   Charter, everything the app itself says in Avenir Next. */
+:root {
+  --paper: #edf0ec;
+  --surface: #f8f9f6;
+  --sunk: #e2e7e2;
+  --ink: #14231f;
+  --muted: #56655f;
+  --faint: #86938e;
+  --rule: #ccd4ce;
+  --accent: #2740c9;
+  --accent-soft: #dde2f8;
+  --on-accent: #ffffff;
+
+  --k-claim: #14231f;
+  --k-experience: #0b7263;
+  --k-opinion: #86388b;
+  --k-prediction: #985600;
+  --k-question: #2740c9;
+  --k-source: #56655f;
+  --disputed: #b82f24;
+  --e-supports: #0b7263;
+  --e-rebuts: #b82f24;
+  --e-qualifies: #985600;
+  --e-corrects: #b82f24;
+
+  --ui: 'Avenir Next', Avenir, -apple-system, system-ui, sans-serif;
+  --read: Charter, 'Iowan Old Style', Georgia, serif;
+  --code: 'SF Mono', ui-monospace, Menlo, monospace;
+  --read-size: 16px;
+  --bar: 44px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #121c1a;
+    --surface: #182422;
+    --sunk: #0d1513;
+    --ink: #e2e9e4;
+    --muted: #97a7a1;
+    --faint: #6d7d77;
+    --rule: #2a3a36;
+    --accent: #97a8ff;
+    --accent-soft: #232d52;
+    --on-accent: #0d1330;
+
+    --k-claim: #e2e9e4;
+    --k-experience: #54cbb8;
+    --k-opinion: #d592da;
+    --k-prediction: #e2a84f;
+    --k-question: #97a8ff;
+    --k-source: #97a7a1;
+    --disputed: #ff8376;
+    --e-supports: #54cbb8;
+    --e-rebuts: #ff8376;
+    --e-qualifies: #e2a84f;
+    --e-corrects: #ff8376;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 14px/1.45 var(--ui);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  cursor: default;
+  user-select: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: default;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+mark {
+  background: var(--accent-soft);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Quiet buttons used across the app. */
+.btn {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 5px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  font-weight: 500;
+  font-size: 13px;
+}
+.btn:hover {
+  border-color: var(--faint);
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.btn:disabled {
+  opacity: 0.5;
+}
+.link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+/* Text that came from Hacker News or from an article may be selected and copied. */
+.selectable {
+  user-select: text;
+  cursor: auto;
+}
+
+/* Comment bodies, wherever they are shown. */
+.comment-body {
+  font: 14.5px/1.5 var(--ui);
+  overflow-wrap: anywhere;
+}
+.comment-body p {
+  margin: 0.6em 0 0;
+}
+.comment-body > :first-child {
+  margin-top: 0;
+}
+.comment-body pre {
+  font: 12.5px/1.45 var(--code);
+  background: var(--sunk);
+  padding: 8px 10px;
+  border-radius: 4px;
+  overflow-x: auto;
+  white-space: pre;
+}
+.comment-body code {
+  font-family: var(--code);
+  font-size: 0.9em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

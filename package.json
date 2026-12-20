@@ -1,0 +1,43 @@
+{
+  "name": "newsapp",
+  "productName": "newsapp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A desktop reader for Hacker News that distils discussions",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "postinstall": "node node_modules/electron/install.js",
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "test": "vitest run",
+    "smoke": "node tests/e2e/smoke.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/deepseek": "^3.0.102",
+    "@mozilla/readability": "^0.6.0",
+    "ai": "^7.1.15",
+    "better-sqlite3": "^13.2.0",
+    "linkedom": "^0.18.15",
+    "sanitize-html": "^2.19.0",
+    "virtua": "^0.56.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "^4.2.1",
+    "@sveltejs/ts-content-mapper": "^0.2.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.12",
+    "@types/sanitize-html": "^2.16.2",
+    "electron": "^45.8.2",
+    "electron-vite": "^6.0.0",
+    "playwright-core": "^1.66.1",
+    "svelte": "^5.62.0",
+    "svelte-check": "^4.8.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
