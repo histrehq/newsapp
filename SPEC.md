@@ -1,4 +1,4 @@
-# newsapp — v1 spec (draft 7, 2026-12-20)
+# newsapp — v1 spec (draft 8, 2026-12-21)
 
 "newsapp" is a working name. This is kept short on purpose: it records what
 the app is for and what has been decided. How things work is in the code.
@@ -94,14 +94,16 @@ positions was built with the first digest design and dropped with it).
 
 ### The live front page
 
-- One key (`l`) shows HN's front page as it is now, ranked, with points and
-  a refresh, as on the site.
+- The app opens on the editions. A switch above the list names both places,
+  Editions and Front page, and marks the one shown; `l` moves between them.
+  The front page is HN's as it is now, ranked, with points and a refresh, as
+  on the site.
 - Each story there says where it stands: in an edition already, in line for
   the next, or too small so far. This is the assurance that looking is not
   needed.
 - Each visit is recorded: how long, how many refreshes, how far down, what
-  was opened, and how much of the current edition was still unread. Settings
-  shows the tally.
+  was opened, and how much of the current edition was still unread. The
+  dashboard shows the tally.
 
 ### The record
 
@@ -113,6 +115,14 @@ editions shown and made; digests made, with cost and time; front-page visits;
 settings changes. Clocks stop when the window is left or nothing has been
 touched for two minutes, and a reading is written every 15 seconds, so an
 abrupt quit loses little.
+
+### The dashboard
+
+One screen (`d`) for what the record shows, by the reader's own days, over
+7, 14 or 30 days: time reading in each view; how far each edition was read;
+which sections are read; visits to the front page and how many opened
+nothing; and what the model cost each day, split into digests made ahead,
+digests made on opening, and sorting editions. Every figure is also a table.
 
 ### Proposed, not built
 
@@ -130,12 +140,15 @@ abrupt quit loses little.
 Rules for distilling a thread:
 
 1. **Rank by what could not have been guessed.** How many people said a
-   thing does not make it worth reporting.
+   thing does not make it worth reporting, or true, so a finding shows how
+   it is backed and not how many said it.
 2. **A budget.** A gist of two or three sentences, at most six findings, at
    most five things to read further. A thin thread gets a short digest.
-3. **Findings are knowledge**: corrections, first-hand reports, informed
-   explanations, facts and figures, workarounds. Not opinions, predictions,
-   motives or what the article already says.
+3. **Findings are knowledge**: corrections, first-hand reports and the
+   patterns across them, informed explanations, facts and figures,
+   workarounds. Not opinions, predictions, plans, stock advice, motives or
+   what the article already says. When the story is a question put to the
+   readers, the findings are its best answers from experience.
 4. **Every finding says how it is backed**: first-hand, sourced or asserted.
    The app does not check facts. A specific objection is shown with it.
 5. **Neutral wording.** No sarcasm, insult or guessing at motives.
@@ -151,12 +164,23 @@ The app validates the model's answer before showing it: cited comments must
 exist, and links are read from the comments, never taken from the model.
 Rule 8 is enforced here too, and on stored digests when they are read.
 
-Distilling runs when a thread is opened (above a size threshold, 40
-comments unless changed), and for the next story in the list while the
-current one is read, so that it is ready. Both are settings. A thread under
-the threshold opens on its comments, which are quicker to read than a digest
-of them; it can still be distilled by hand. A **daily budget** stops all model requests once
-the last 24 hours have cost the set amount.
+**The reader should not wait for a digest.** Every unread story of an
+edition is distilled as soon as the edition is made or shown, ten threads
+at a time, in the order they are listed; so are the top stories of the front
+page when the reader looks at it. The edition says how many digests are
+ready while this runs, and why if it stopped. A thread opened without a
+digest is distilled then. Settings choose how much is made ahead (the whole edition,
+only the next story, or nothing), how many front-page stories, and how many
+threads at once. The model thinks at its highest setting unless changed.
+
+Only threads above a size threshold are distilled (40 comments unless
+changed). A thread under it opens on its comments, which are quicker to read
+than a digest of them; it can still be distilled by hand. A **daily budget**
+stops all model requests once the last 24 hours have cost the set amount;
+distilling ahead stops at four fifths of it, so that a thread the reader
+opens can still be distilled. Every request is recorded with what set it
+off, so the dashboard can show what distilling ahead costs and how many of
+those digests were opened.
 
 ## 5. Reading
 
@@ -170,7 +194,8 @@ the last 24 hours have cost the set amount.
   hidden window, or the reader's own visit, for later processing.
 - Search over everything kept: titles, comments, articles, digests. A
   separate mode searches all of HN.
-- Keyboard first; light and dark; one text size.
+- Keyboard first; light and dark; one text size, which scales the whole
+  window (the menu's size commands and the setting are the same thing).
 
 ## 6. Offline
 
@@ -208,16 +233,15 @@ yet fetched. A failed fetch never replaces something already held.
 ## 9. State of the build
 
 Built: sections 3 to 6 except what is marked proposed, a settings panel
-(key, edition times, distilling, budget and spend, front-page tally, text
-size), and `tools/ctl.mjs` for driving the running app from a script (see
+(key, edition times, distilling, budget, text size), the dashboard, and
+`tools/ctl.mjs` for driving the running app from a script (see
 `README.md`).
 
 Not built, or not good enough yet:
 
 - Digest quality has been read on a handful of threads only. There is no
   saved set of threads, and no way to run one thread through two models.
-- Nothing yet acts on the record; it is only collected, and there is no
-  screen for it beyond the front-page tally.
+- Nothing yet acts on the record; the dashboard only shows it.
 - A subject that runs over several editions is not connected across them.
   In the month studied, eight running stories (a maths proof, a cryptography
   scare, one company's scandal) made up at least 9% of all stories, each

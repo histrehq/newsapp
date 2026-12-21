@@ -32,6 +32,7 @@
     "@types/node": "^26.6.12",
     "@types/sanitize-html": "^2.16.2",
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "playwright-core": "^1.66.1",
     "svelte": "^5.62.0",
@@ -39,5 +40,30 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
+  },
+  "build": {
+    "appId": "com.histre.newsapp",
+    "productName": "newsapp",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "npmRebuild": false,
+    "mac": {
+      "category": "public.app-category.news",
+      "target": [
+        "dir"
+      ]
+    },
+    "linux": {
+      "category": "Network",
+      "executableName": "newsapp",
+      "target": [
+        "dir"
+      ]
+    }
   }
 }

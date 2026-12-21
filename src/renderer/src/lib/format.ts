@@ -29,6 +29,15 @@ export function money(cost: number | null): string {
   return `$${cost.toFixed(2)}`;
 }
 
+/** A small sum of money in full: "0.4¢", "12¢", "$1.40". For charts and their tables. */
+export function cents(cost: number): string {
+  if (cost === 0) return '0';
+  if (cost < 0.0005) return 'under 0.1¢';
+  if (cost < 0.0995) return `${Number((cost * 100).toFixed(1))}¢`;
+  if (cost < 0.995) return `${Math.round(cost * 100)}¢`;
+  return `$${cost.toFixed(2)}`;
+}
+
 export function tokens(n: number): string {
   if (n < 1000) return `${n}`;
   if (n < 1_000_000) return `${Math.round(n / 1000)}K`;

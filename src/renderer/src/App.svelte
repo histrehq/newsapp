@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, app } from './lib/state.svelte';
+  import Dashboard from './views/Dashboard.svelte';
   import Search from './views/Search.svelte';
   import SettingsPanel from './views/Settings.svelte';
   import StoryList from './views/StoryList.svelte';
@@ -52,13 +53,20 @@
       ']': () => app.stepSlot(1),
       l: () => (app.mode === 'live' ? app.leaveLive() : void app.enterLive()),
       s: () => void app.toggleStar(),
-      x: () => void app.toggleSkip(),
-      u: () => void app.markUnread(),
+      x: () => {
+        if (!app.revealCursor()) void app.toggleSkip();
+      },
+      u: () => {
+        if (!app.revealCursor()) void app.markUnread();
+      },
       '/': () => {
         app.overlay = 'search';
       },
       ',': () => {
         app.overlay = 'settings';
+      },
+      d: () => {
+        app.overlay = 'dashboard';
       },
     };
     const run = act[e.key];
@@ -101,7 +109,7 @@
 />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="shell" style:--read-size="{app.settings.fontSize}px" onclick={onClick}>
+<div class="shell" onclick={onClick}>
   <StoryList />
   <ThreadPane />
 </div>
@@ -110,6 +118,8 @@
   <Search />
 {:else if app.overlay === 'settings'}
   <SettingsPanel />
+{:else if app.overlay === 'dashboard'}
+  <Dashboard />
 {/if}
 
 <style>

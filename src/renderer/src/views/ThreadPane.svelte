@@ -25,6 +25,7 @@
     { keys: ['/'], does: 'Search what you have read' },
     { keys: [','], does: 'Settings' },
     { keys: ['l'], does: 'The front page as it is now, and back' },
+    { keys: ['d'], does: 'Dashboard: what the record of your reading shows' },
   ];
 
   const story = $derived(app.openStory);

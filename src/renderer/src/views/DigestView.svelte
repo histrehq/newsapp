@@ -3,7 +3,6 @@
   import type { Estimate, Finding, Group, Pointer } from '@shared/types';
   import { BASIS_LABEL, age, domain, money, plural, tokens } from '../lib/format';
   import { api, app } from '../lib/state.svelte';
-  import Tally from './Tally.svelte';
 
   let scroller: HTMLElement | undefined = $state();
   let estimate = $state<Estimate | null>(null);
@@ -99,12 +98,6 @@
               <button class="pick" onclick={() => select(f, FINDING)} aria-pressed={app.selectedStatement === f.id}>
                 <span class="margin">
                   <span class="basis b-{f.basis}">{BASIS_LABEL[f.basis]}</span>
-                  {#if f.people > 1}
-                    <span class="count num" title="{plural(f.people, 'person', 'people')} in {plural(f.comments.length, 'comment')} say this">
-                      <Tally n={f.people} />
-                      <span class="n">{f.people}</span>
-                    </span>
-                  {/if}
                 </span>
                 <span class="text">
                   {#if f.corrects}<span class="corrects">Corrects the article</span>{/if}
@@ -343,7 +336,7 @@
     font: var(--read-size) / 1.5 var(--read);
   }
 
-  /* The margin: how each finding is backed, and how many people stand behind it. */
+  /* The margin: how each finding is backed. Not how many people said it: several can be wrong. */
   .finding {
     margin-top: 10px;
   }
@@ -376,14 +369,6 @@
   }
   .b-asserted {
     color: var(--faint);
-  }
-  .count {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .n {
-    font-weight: 600;
   }
   .corrects {
     display: block;

@@ -114,9 +114,19 @@ await page.waitForTimeout(1500);
 await shot('13b-front-page');
 await page.keyboard.press('l');
 await page.waitForSelector('.row.skipped');
-const visits = await page.evaluate(() => window.newsapp.call('live.stats', 0));
-console.log(`front page visits: ${JSON.stringify(visits)}`);
+const now = Math.floor(Date.now() / 1000);
+const stats = await page.evaluate((bounds) => window.newsapp.call('stats.get', bounds), [now - 86_400, now + 60]);
+const visits = stats.days[0];
+console.log(`the day's figures: ${JSON.stringify(visits)}`);
 if (visits.visits !== 1 || visits.refreshes !== 1) problems.push(`visit not recorded as expected: ${JSON.stringify(visits)}`);
+// The edition's digests are made ahead, without a story being opened.
+console.log(`digests made ahead: ${stats.aheadMade}, cost ${visits.costAhead}`);
+if (stats.aheadMade < 3 || !(visits.costAhead > 0)) problems.push('digests were not made ahead of reading');
+
+await page.keyboard.press('d');
+await page.waitForSelector('.panel .chart svg path, .panel .chart svg rect');
+await shot('13c-dashboard');
+await page.keyboard.press('Escape');
 
 // The record of what was done so far.
 const events = await page.evaluate(() => window.newsapp.call('event.recent', 500));
@@ -134,6 +144,20 @@ await page.keyboard.press(',');
 await page.waitForSelector('.panel h2');
 await shot('14-settings');
 await page.keyboard.press('Escape');
+
+// The menu's size commands and the Text size setting are one thing: the window's zoom.
+const menu = (label) =>
+  app.evaluate(({ Menu }, wanted) => {
+    const view = Menu.getApplicationMenu().items.find((i) => i.label === 'View');
+    view.submenu.items.find((i) => i.label === wanted).click();
+  }, label);
+const zoom = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.isVisible()).webContents.getZoomFactor());
+await menu('Bigger Text');
+await page.waitForFunction(() => window.__app.settings.fontSize === 17, null, { timeout: 5000 }).catch(() => problems.push('Bigger Text did not change the text size'));
+await page.waitForTimeout(200);
+if (Math.abs((await zoom()) - 17 / 16) > 0.001) problems.push(`the window is not drawn at the text size: zoom ${await zoom()}`);
+await menu('Default Text Size');
+await page.waitForFunction(() => window.__app.settings.fontSize === 16, null, { timeout: 5000 }).catch(() => problems.push('Default Text Size did not restore the text size'));
 
 await app.close();
 

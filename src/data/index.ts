@@ -9,6 +9,7 @@ import type {
   DataEvent,
   DataMethod,
   Digest,
+  DistilWhy,
   EditionInfo,
   Estimate,
   FeedId,
@@ -74,7 +75,10 @@ async function refreshFeed(feed: FeedId): Promise<void> {
   feedsLoading.add(feed);
   try {
     const first = await loadFeed(feed);
-    if (feed === 'top') void prefetchThreads(first.slice(0, PREFETCH_COUNT));
+    if (feed === 'top') {
+      void prefetchThreads(first.slice(0, PREFETCH_COUNT));
+      aheadOfLive(first);
+    }
   } catch (err) {
     emit({ type: 'feed-error', feed, message: describe(err, 'Hacker News could not be reached.') });
   } finally {
@@ -262,26 +266,109 @@ function estimate(id: number): Estimate {
   };
 }
 
-/** Why the model may not be called now, or '' when it may. */
-function overBudget(): string {
+/** Distilling ahead stops at this share of the daily budget; the rest is kept for threads the reader opens. */
+const AHEAD_SHARE = 0.8;
+/** The most threads distilled ahead at once. DeepSeek allows an account far more requests at a time. */
+const AT_ONCE_MOST = 20;
+
+/** Why the model may not be called now, or '' when it may. `share` is how much of the budget may be used. */
+function overBudget(share = 1): string {
   const budget = store.settings().dailyBudget;
   const spent = store.spend().costDay;
-  if (budget <= 0 || spent < budget) return '';
+  if (budget <= 0 || spent < budget * share) return '';
   return `The daily budget of $${budget.toFixed(2)} is used up: the last 24 hours cost $${spent.toFixed(2)}. Raise it in Settings, or wait.`;
 }
 
-/** Gets the digest of a thread ready before it is opened, without marking the thread read. */
-async function distilAhead(id: number): Promise<void> {
-  const settings = store.settings();
-  if (!settings.distilAhead || !hasKey() || distilling.has(id) || store.digest(id) || overBudget()) return;
-  const fetched = store.threadFetched(id);
-  if (fetched === null || now() - fetched > THREAD_MAX_AGE) await refreshThread(id, false);
-  const story = store.story(id);
-  if (story && story.comments >= settings.autoDistilMin) await distil(id, 'ahead');
+// ---- distilling ahead: threads the reader is likely to open, made ready before they do
+
+type AheadWhy = Exclude<DistilWhy, 'opened' | 'asked'>;
+/** Threads waiting to be distilled ahead, the next one first. */
+let waiting: { id: number; why: AheadWhy }[] = [];
+const aheadNow = new Set<number>();
+let aheadFailed = 0;
+/** Why distilling ahead stopped, for the reader, or ''. */
+let aheadNote = '';
+
+function tellAhead(): void {
+  emit({ type: 'ahead', running: [...aheadNow], waiting: waiting.map((w) => w.id), note: aheadNote });
 }
 
-/** `why` is what set it off: the thread was opened, it is next in the list, or the reader asked. */
-async function distil(id: number, why: 'opened' | 'ahead' | 'asked'): Promise<void> {
+/**
+ * Gets the digest of a thread ready before it is opened, without marking the thread read.
+ * 'stop' means nothing can be distilled now: no key, no connection, or the budget is used up.
+ */
+async function readyAhead(id: number, why: AheadWhy): Promise<'done' | 'failed' | 'stop'> {
+  if (!hasKey() || offline || overBudget(AHEAD_SHARE)) return 'stop';
+  if (distilling.has(id) || store.digest(id)) return 'done';
+  const fetched = store.threadFetched(id);
+  if (fetched === null || now() - fetched > PREFETCH_MAX_AGE) await refreshThread(id, false);
+  const story = store.story(id);
+  if (!story || store.threadFetched(id) === null) return 'failed';
+  if (story.comments < store.settings().autoDistilMin) return 'done';
+  await distil(id, why);
+  return store.digest(id) ? 'done' : 'failed';
+}
+
+function pumpAhead(): void {
+  const atOnce = Math.min(AT_ONCE_MOST, Math.max(1, Math.round(store.settings().distilAtOnce) || 1));
+  while (aheadNow.size < atOnce && waiting.length > 0) {
+    const next = waiting.shift();
+    if (!next) break;
+    aheadNow.add(next.id);
+    void readyAhead(next.id, next.why)
+      .catch(() => 'failed' as const)
+      .then((outcome) => {
+        aheadFailed = outcome === 'failed' ? aheadFailed + 1 : 0;
+        // Three failures in a row, or nothing can be sent: leave the rest until asked again.
+        if (outcome === 'stop' || aheadFailed >= 3) {
+          if (waiting.length > 0) {
+            if (aheadFailed >= 3) aheadNote = 'Distilling ahead stopped after three threads in a row failed.';
+            else if (hasKey() && !offline) aheadNote = 'Distilling ahead stopped: four fifths of the daily budget is used.';
+          }
+          waiting = [];
+          aheadFailed = 0;
+        }
+        aheadNow.delete(next.id);
+        pumpAhead();
+      });
+  }
+  tellAhead();
+}
+
+/**
+ * Sets the threads to distil ahead for one reason, in the order given. They go before
+ * whatever else is waiting: the list asked for last is the one the reader is looking at.
+ */
+function distilSoon(why: AheadWhy, ids: number[]): void {
+  const first = new Set(ids);
+  waiting = [...ids.map((id) => ({ id, why })), ...waiting.filter((w) => w.why !== why && !first.has(w.id))].filter(
+    (w) => !aheadNow.has(w.id),
+  );
+  if (ids.length > 0) aheadNote = '';
+  pumpAhead();
+}
+
+/** A story the reader has not opened or set aside, with no digest yet and a thread large enough for one. */
+const wantsDigest = (s: Story, min: number): boolean =>
+  s.opened === null && !s.skipped && s.digest === 'none' && s.comments >= min;
+
+/** Every unread story of an edition, as soon as the edition is made or shown. */
+function aheadOfEdition(stories: Story[]): void {
+  const settings = store.settings();
+  if (settings.distilAhead !== 'edition') return;
+  distilSoon('edition', stories.filter((s) => wantsDigest(s, settings.autoDistilMin)).map((s) => s.id));
+}
+
+/** The top of the front page, whenever the reader looks at it. */
+function aheadOfLive(ids: number[]): void {
+  const settings = store.settings();
+  const top = Math.min(FIRST_PAGE, Math.max(0, Math.round(settings.distilLive) || 0));
+  if (top === 0) return;
+  distilSoon('live', store.stories(ids.slice(0, top)).filter((s) => wantsDigest(s, settings.autoDistilMin)).map((s) => s.id));
+}
+
+/** `why` is what set it off; it is kept with the digest's cost. */
+async function distil(id: number, why: DistilWhy): Promise<void> {
   if (distilling.has(id)) return;
   const began = Date.now();
   const fail = (message: string): void => {
@@ -323,11 +410,13 @@ async function distil(id: number, why: 'opened' | 'ahead' | 'asked'): Promise<vo
       });
       const at = new Date();
       const cost = costOf(settings.model, { input: reply.tokensIn, cached: reply.tokensCached, output: reply.tokensOut }, at);
-      store.recordSpend(id, settings.model, reply.tokensIn, reply.tokensOut, reply.tokensCached, cost);
+      store.recordSpend(id, settings.model, reply.tokensIn, reply.tokensOut, reply.tokensCached, cost, why);
       try {
         if (reply.cutOff) throw new DigestError('The reply was cut off before it finished.');
         if (reply.text.trim() === '') throw new DigestError('The model returned an empty reply.');
         const body = validateDigest(extractJson(reply.text), refs);
+        // A story with no link has no article for a finding to correct.
+        if (!story.url) for (const finding of body.findings) finding.corrects = false;
         const digest: Omit<Digest, 'flagged'> = {
           ...body,
           root: id,
@@ -457,7 +546,7 @@ async function makeEdition(due: number, next: number, previous: number, replace 
         onProgress: () => undefined,
       });
       const cost = costOf(settings.model, { input: reply.tokensIn, cached: reply.tokensCached, output: reply.tokensOut }, new Date());
-      store.recordSpend(0, settings.model, reply.tokensIn, reply.tokensOut, reply.tokensCached, cost);
+      store.recordSpend(0, settings.model, reply.tokensIn, reply.tokensOut, reply.tokensCached, cost, 'sort');
       try {
         const topics = validateTopics(extractJson(reply.text), stories, sections);
         if (existing) store.dropEdition(existing.id);
@@ -481,7 +570,11 @@ async function makeEdition(due: number, next: number, previous: number, replace 
   } finally {
     editionMaking = null;
     if (problem) fail(problem);
-    else emit({ type: 'edition', id: made });
+    else {
+      emit({ type: 'edition', id: made });
+      // A new edition is distilled at once, whether or not the reader is looking at it.
+      aheadOfEdition(editionInfo(due, next).stories);
+    }
   }
 }
 
@@ -500,6 +593,7 @@ const handlers: Handlers = {
   'feed.get': (feed) => {
     const cached = store.feed(feed);
     if (!cached || now() - cached.fetched > FEED_MAX_AGE) void refreshFeed(feed);
+    else if (feed === 'top') aheadOfLive(cached.ids);
     return {
       stories: cached ? store.stories(cached.ids.slice(0, FIRST_PAGE)) : [],
       fetched: cached?.fetched ?? null,
@@ -527,7 +621,7 @@ const handlers: Handlers = {
   },
   'digest.running': (id) => distilling.has(id),
   'digest.ahead': (id) => {
-    void distilAhead(id).catch(() => undefined);
+    if (store.settings().distilAhead === 'next') void readyAhead(id, 'ahead').catch(() => undefined);
   },
   'digest.flag': (id, statement, flagged) => {
     const digest = store.digest(id);
@@ -547,7 +641,11 @@ const handlers: Handlers = {
     store.forgetVisit(id);
     openedBefore.delete(id);
   },
-  'edition.get': (due, next) => editionInfo(due, next),
+  'edition.get': (due, next) => {
+    const info = editionInfo(due, next);
+    aheadOfEdition(info.stories);
+    return info;
+  },
   'edition.make': (due, next, previous, replace) => {
     void makeEdition(due, next, previous, replace === true);
   },
@@ -556,10 +654,19 @@ const handlers: Handlers = {
   'event.end': (id, data) => store.endEvent(id, data),
   'event.log': (kind, story, data) => store.logEvent(kind, story, data),
   'event.recent': (limit, prefix) => store.recentEvents(limit, prefix),
-  'live.stats': (since) => store.liveStats(since),
   'settings.get': () => store.settings(),
-  'settings.set': (patch) => store.saveSettings(patch),
+  'settings.set': (patch) => {
+    const saved = store.saveSettings(patch);
+    // What was waiting under a setting since turned off is dropped.
+    waiting = waiting.filter((w) => (w.why === 'live' ? saved.distilLive > 0 : w.why !== 'edition' || saved.distilAhead === 'edition'));
+    return saved;
+  },
   'spend.total': () => store.spend(),
+  'stats.get': (bounds) => {
+    const ok = Array.isArray(bounds) && bounds.length >= 2 && bounds.length <= 400 && bounds.every((b, i) => Number.isFinite(b) && (i === 0 || b > bounds[i - 1]));
+    if (!ok) throw new Error('The days asked for are not in order.');
+    return store.stats(bounds);
+  },
   'key.present': () => hasKey(),
 };
 

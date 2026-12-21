@@ -19,6 +19,35 @@ npm run smoke      # after a build: drive the app through its views, screenshots
 `npm run smoke` reads live Hacker News and uses a stand-in for the model
 (`NEWSAPP_FAKE_MODEL=1`), so it needs the network but no key.
 
+## Install it as an app
+
+The `Makefile` wraps the commands above (`make help` lists them) and adds the
+build that is installed:
+
+```console
+make setup         # once: npm install
+make install       # build, install and start the app
+make uninstall     # remove it; its data stays
+```
+
+`make install` works out the platform from the machine it runs on; say it
+yourself with `make install PLATFORM=mac` or `PLATFORM=linux`. The app is
+built where it is installed, because the SQLite module is per platform, so a
+platform other than the machine's is refused.
+
+- **macOS**: `/Applications/newsapp.app`, signed with a Developer ID identity
+  if the keychain has one. The first start asks once for the keychain item
+  that holds the API key, if a development build saved it; choose Always
+  Allow. Without a signing identity it asks again after every install.
+- **Linux**: `~/.local/opt/newsapp`, a launcher at `~/.local/bin/newsapp` and a
+  menu entry; no root needed. If the app stops at once and says the SUID
+  sandbox helper is not configured (Ubuntu 24.04 does this), run
+  `make sandbox`, which uses sudo, after each install.
+- `APP_DIR=` and `PREFIX=` change where it goes; `LAUNCH=0` installs without
+  starting it.
+
+The installed app and `npm run dev` use the same data directory.
+
 ## Linux (Debian, Ubuntu)
 
 Needs Node 22 or newer. Debian's own package is older (18 on Debian 12, 20 on
@@ -48,8 +77,9 @@ npm start
 - Data is in `~/.config/newsapp/`.
 - Checked so far: Debian 12 on arm64 with Node 22 and 26, in a container with
   a virtual display (the steps above, unit tests, `npm run smoke`, saving a
-  key with gnome-keyring). Not yet checked: x86-64, a real desktop's window
-  frame, Wayland.
+  key with gnome-keyring, and `make install` with the installed app then
+  started). Not yet checked: x86-64, a real desktop's window frame, Wayland,
+  `make sandbox`.
 
 ## Driving the running app
 

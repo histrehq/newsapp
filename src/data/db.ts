@@ -3,14 +3,15 @@ import Database from 'better-sqlite3';
 import {
   DEFAULT_SETTINGS,
   DIGEST_FORMAT,
+  MADE_AHEAD,
   type Article,
   type Comment,
+  type DayStats,
   type Digest,
   type DigestBody,
   type Edition,
   type EventKind,
   type EventRow,
-  type LiveStats,
   type LiveVisit,
   type PageInfo,
   type PageSource,
@@ -19,6 +20,7 @@ import {
   type SearchHit,
   type Settings,
   type Spend,
+  type Stats,
   type Story,
   type View,
 } from '@shared/types';
@@ -64,7 +66,7 @@ CREATE TABLE IF NOT EXISTS flag (
 );
 CREATE TABLE IF NOT EXISTS spend (
   at INTEGER NOT NULL, root INTEGER NOT NULL, model TEXT NOT NULL, tokens_in INTEGER NOT NULL,
-  tokens_out INTEGER NOT NULL, tokens_cached INTEGER NOT NULL, cost REAL
+  tokens_out INTEGER NOT NULL, tokens_cached INTEGER NOT NULL, cost REAL, why TEXT
 );
 CREATE TABLE IF NOT EXISTS star (root INTEGER PRIMARY KEY, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -169,6 +171,18 @@ export class Store {
     const eventColumns = this.db.prepare("SELECT name FROM pragma_table_info('event')").all() as { name: string }[];
     if (!eventColumns.some((c) => c.name === 'story')) this.db.exec('ALTER TABLE event ADD COLUMN story INTEGER');
     this.db.exec('CREATE INDEX IF NOT EXISTS event_kind_at ON event (kind, at)');
+    const spendColumns = this.db.prepare("SELECT name FROM pragma_table_info('spend')").all() as { name: string }[];
+    if (!spendColumns.some((c) => c.name === 'why')) {
+      this.db.exec('ALTER TABLE spend ADD COLUMN why TEXT');
+      // What set off each earlier request is in the record of digests made. A request with
+      // no digest to show for it was a reply that could not be used.
+      this.db.exec(
+        `UPDATE spend SET why = CASE WHEN root = 0 THEN 'sort' ELSE coalesce(
+           (SELECT json_extract(e.data, '$.why') FROM event e
+            WHERE e.kind = 'digest.made' AND e.story = spend.root AND e.at BETWEEN spend.at - 5 AND spend.at + 5
+            LIMIT 1), 'opened') END`,
+      );
+    }
   }
 
   close(): void {
@@ -448,23 +462,6 @@ export class Store {
     this.db.prepare('UPDATE event SET ended = ?, data = ? WHERE id = ?').run(now(), JSON.stringify(data), id);
   }
 
-  liveStats(since: number): LiveStats {
-    const rows = this.db.prepare("SELECT at, ended, data FROM event WHERE kind = 'live' AND at >= ?").all(since) as {
-      at: number;
-      ended: number | null;
-      data: string;
-    }[];
-    const stats: LiveStats = { visits: rows.length, seconds: 0, refreshes: 0, opened: 0, empty: 0 };
-    for (const row of rows) {
-      const visit = JSON.parse(row.data) as LiveVisit;
-      stats.seconds += (row.ended ?? row.at) - row.at;
-      stats.refreshes += visit.refreshes;
-      stats.opened += visit.opened.length;
-      if (visit.opened.length === 0) stats.empty += 1;
-    }
-    return stats;
-  }
-
   // ---- articles
 
   article(story: number): (Article & { text: string }) | null {
@@ -595,12 +592,13 @@ export class Store {
     })();
   }
 
-  recordSpend(root: number, model: string, tokensIn: number, tokensOut: number, tokensCached: number, cost: number | null): void {
+  /** `why` is what set the request off: a reason for distilling, or 'sort' for an edition's sections. */
+  recordSpend(root: number, model: string, tokensIn: number, tokensOut: number, tokensCached: number, cost: number | null, why: string): void {
     this.db
       .prepare(
-        'INSERT INTO spend (at, root, model, tokens_in, tokens_out, tokens_cached, cost) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO spend (at, root, model, tokens_in, tokens_out, tokens_cached, cost, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(now(), root, model, tokensIn, tokensOut, tokensCached, cost);
+      .run(now(), root, model, tokensIn, tokensOut, tokensCached, cost, why);
   }
 
   spend(): Spend {
@@ -612,6 +610,110 @@ export class Store {
          FROM spend`,
       )
       .get(now() - 86_400) as Spend;
+  }
+
+  // ---- the record added up, for the dashboard
+
+  /** `bounds` are where each day begins and where the last one ends, oldest first. */
+  stats(bounds: number[]): Stats {
+    const from = bounds[0];
+    const to = bounds[bounds.length - 1];
+    const days: DayStats[] = bounds.slice(0, -1).map(() => ({
+      reading: { digest: 0, original: 0, article: 0 },
+      threads: 0,
+      visits: 0,
+      visitsEmpty: 0,
+      visitSeconds: 0,
+      refreshes: 0,
+      costAhead: 0,
+      costOpened: 0,
+      costSorting: 0,
+    }));
+    const dayOf = (at: number): number => {
+      let i = days.length - 1;
+      while (i > 0 && at < bounds[i]) i -= 1;
+      return i;
+    };
+
+    const spent = this.db
+      .prepare('SELECT at, root, why, cost FROM spend WHERE at >= ? AND at < ? AND cost IS NOT NULL')
+      .all(from, to) as { at: number; root: number; why: string | null; cost: number }[];
+    for (const r of spent) {
+      const day = days[dayOf(r.at)];
+      // A row with no reason was written by an earlier build.
+      const why = r.why ?? (r.root === 0 ? 'sort' : 'opened');
+      if (why === 'sort') day.costSorting += r.cost;
+      else if (MADE_AHEAD.includes(why)) day.costAhead += r.cost;
+      else day.costOpened += r.cost;
+    }
+
+    const events = this.db
+      .prepare(
+        `SELECT kind, at, ended, story, data FROM event
+         WHERE kind IN ('story.read', 'live', 'digest.made') AND at >= ? AND at < ?`,
+      )
+      .all(from, to) as { kind: string; at: number; ended: number | null; story: number | null; data: string }[];
+    const threads = days.map(() => new Set<number>());
+    const ahead = new Set<number>();
+    for (const e of events) {
+      const at = dayOf(e.at);
+      const day = days[at];
+      const data = JSON.parse(e.data) as Record<string, unknown>;
+      if (e.kind === 'story.read') {
+        const seconds = (data.seconds ?? {}) as Partial<Record<View, number>>;
+        const total = (seconds.digest ?? 0) + (seconds.original ?? 0) + (seconds.article ?? 0);
+        day.reading.digest += seconds.digest ?? 0;
+        day.reading.original += seconds.original ?? 0;
+        day.reading.article += seconds.article ?? 0;
+        if (total >= 1 && e.story !== null) threads[at].add(e.story);
+      } else if (e.kind === 'live') {
+        const visit = data as unknown as LiveVisit;
+        day.visits += 1;
+        day.visitSeconds += (e.ended ?? e.at) - e.at;
+        day.refreshes += visit.refreshes ?? 0;
+        if ((visit.opened ?? []).length === 0) day.visitsEmpty += 1;
+      } else if (e.story !== null && MADE_AHEAD.includes(String(data.why))) {
+        ahead.add(e.story);
+      }
+    }
+    days.forEach((day, i) => (day.threads = threads[i].size));
+
+    const editions = this.db
+      .prepare('SELECT id, day, topics FROM edition WHERE day >= ? AND day < ? ORDER BY day')
+      .all(from, to) as { id: number; day: number; topics: string }[];
+    const held = editions.map((e) => ({ id: e.id, day: e.day, topics: JSON.parse(e.topics) as Topic[] }));
+    const state = new Map(
+      (
+        this.db
+          .prepare(
+            `SELECT j.value AS id, v.root IS NOT NULL AS read, k.story IS NOT NULL AS skipped
+             FROM json_each(?) j LEFT JOIN visit v ON v.root = j.value LEFT JOIN skip k ON k.story = j.value`,
+          )
+          .all(JSON.stringify([...new Set([...held.flatMap((e) => e.topics.flatMap((t) => t.stories)), ...ahead])])) as {
+          id: number;
+          read: number;
+          skipped: number;
+        }[]
+      ).map((r) => [r.id, r]),
+    );
+    const tally = (ids: number[]): { stories: number; read: number; skipped: number } => ({
+      stories: ids.length,
+      read: ids.filter((id) => state.get(id)?.read === 1).length,
+      skipped: ids.filter((id) => state.get(id)?.read !== 1 && state.get(id)?.skipped === 1).length,
+    });
+    const sections = new Map<string, number[]>();
+    for (const edition of held) {
+      for (const topic of edition.topics) sections.set(topic.label, [...(sections.get(topic.label) ?? []), ...topic.stories]);
+    }
+    return {
+      days,
+      editions: held.map((e) => ({ id: e.id, day: e.day, ...tally(e.topics.flatMap((t) => t.stories)) })),
+      sections: [...sections]
+        .map(([label, ids]) => ({ label, ...tally(ids) }))
+        .sort((a, b) => b.stories - a.stories),
+      aheadMade: ahead.size,
+      aheadOpened: [...ahead].filter((id) => state.get(id)?.read === 1).length,
+    };
   }
 
   setFlag(root: number, statement: string, text: string, flagged: boolean): void {
@@ -633,6 +735,8 @@ export class Store {
     }[];
     const stored: Record<string, unknown> = {};
     for (const r of rows) stored[r.key] = JSON.parse(r.value);
+    // An earlier build kept this as on or off, and on meant the next story only.
+    if (typeof stored.distilAhead === 'boolean') stored.distilAhead = stored.distilAhead ? DEFAULT_SETTINGS.distilAhead : 'off';
     return { ...DEFAULT_SETTINGS, ...(stored as Partial<Settings>) };
   }
 

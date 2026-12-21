@@ -84,6 +84,14 @@
   });
 
   const live = $derived(app.mode === 'live');
+
+  // Distilling ahead, as far as it concerns the stories listed.
+  const making = $derived(new Set(app.ahead.running));
+  const aheadLeft = $derived.by(() => {
+    const left = new Set([...app.ahead.running, ...app.ahead.waiting]);
+    return app.stories.filter((s) => s.digest === 'none' && left.has(s.id)).length;
+  });
+  const aheadReady = $derived(app.stories.filter((s) => s.digest !== 'none').length);
   const fetchedAgo = $derived.by(() => {
     if (app.liveFetched === null) return '';
     const ago = age(app.liveFetched);
@@ -116,10 +124,11 @@
 {#snippet row(story: Story, rank: number | null)}
   {const fresh = $derived(story.seen !== null ? story.comments - story.seen : 0)}
   <button
-    class={['row', { cursor: app.cursor === story.id, open: app.openId === story.id, read: done(story), skipped: story.skipped && story.opened === null, ranked: rank !== null }]}
+    class={['row', { cursor: app.cursorShown && app.cursor === story.id, open: app.openId === story.id, read: done(story), skipped: story.skipped && story.opened === null, ranked: rank !== null }]}
     data-id={story.id}
     data-rank={rank}
     onclick={() => {
+      app.cursorShown = false;
       app.cursor = story.id;
       void app.open(story.id);
     }}
@@ -145,13 +154,17 @@
             </span>
           {/if}
         {/if}
+        {#if story.digest === 'none' && making.has(story.id)}
+          <span class="making">Distilling</span>
+        {/if}
         {#if story.digest !== 'none'}
           <span
             class={['distilled', { stale: story.digest === 'stale' }]}
             title={story.digest === 'stale' ? 'Distilled, and grown since' : 'Distilled'}
           >
-            <svg width="14" height="10" viewBox="0 0 14 10" aria-hidden="true">
-              <path d="M2 1v8M5 1v8M8 1v8M11 1v8M0.5 8L12.5 2" />
+            <svg width="13" height="10" viewBox="0 0 13 10" aria-hidden="true">
+              <path class="rest" d="M1 1.5h8M1 8.5h6" />
+              <path d="M1 5h11" />
             </svg>
           </span>
         {/if}
@@ -165,16 +178,25 @@
 <nav class="pane" aria-label="Stories">
   <div class="bar">
     <span class="spacer"></span>
-    <button
-      class="tool"
-      title={live ? 'Back to the edition (L)' : 'The front page as it is now (L)'}
-      onclick={() => (live ? app.leaveLive() : void app.enterLive())}
-    >
-      {live ? 'Edition' : 'Front page'}
-    </button>
     <button class="tool" title="Search (/)" onclick={() => (app.overlay = 'search')}>Search</button>
+    <button class="tool" title="What the record shows (D)" onclick={() => (app.overlay = 'dashboard')}>Dashboard</button>
     <button class="tool" title="Settings (,)" onclick={() => (app.overlay = 'settings')}>
       Settings
+    </button>
+  </div>
+
+  <!-- Where the reader is: both places are named, and the one shown is marked. -->
+  <div class="places">
+    <button class="place" aria-current={live ? undefined : 'page'} title="The editions (L)" onclick={() => app.leaveLive()}>
+      Editions
+    </button>
+    <button
+      class="place"
+      aria-current={live ? 'page' : undefined}
+      title="The front page as it is now (L)"
+      onclick={() => void app.enterLive()}
+    >
+      Front page
     </button>
   </div>
 
@@ -188,7 +210,7 @@
           </button>
         </div>
         <p class="date">
-          As it is now{fetchedAgo ? `, fetched ${fetchedAgo}` : ''}. Visits here are counted; Settings shows the tally.
+          As it is now{fetchedAgo ? `, fetched ${fetchedAgo}` : ''}. Visits here are counted; the dashboard shows the tally.
         </p>
         {#if app.stories.length > 0}
           <p class="standing num">
@@ -243,6 +265,13 @@
             {/if}
           </p>
           <div class="meter" aria-hidden="true"><span style:width="{total ? (finished / total) * 100 : 0}%"></span></div>
+          {#if aheadLeft > 0}
+            <p class="ahead num">
+              Distilling ahead: {aheadReady} of {aheadReady + aheadLeft} digests ready. Each takes a minute or two.
+            </p>
+          {:else if app.ahead.note}
+            <p class="ahead">{app.ahead.note}</p>
+          {/if}
         {/if}
       </header>
 
@@ -306,8 +335,8 @@
     height: var(--bar);
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 0 10px 0 84px;
+    gap: 2px;
+    padding: 0 8px 0 80px;
     -webkit-app-region: drag;
   }
   .spacer {
@@ -315,8 +344,9 @@
   }
   .tool {
     -webkit-app-region: no-drag;
-    padding: 4px 8px;
+    padding: 4px 6px;
     border-radius: 5px;
+    white-space: nowrap;
     color: var(--muted);
     font-size: 12.5px;
     font-weight: 500;
@@ -325,12 +355,51 @@
     background: var(--sunk);
     color: var(--ink);
   }
+  .places {
+    display: flex;
+    gap: 18px;
+    padding: 0 18px;
+    border-top: 1px solid var(--rule);
+  }
+  .place {
+    padding: 8px 0 6px;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .place:hover {
+    color: var(--ink);
+  }
+  .place[aria-current] {
+    color: var(--ink);
+    border-bottom-color: var(--accent);
+  }
   .rows {
     padding: 0 0 24px;
     overflow-y: auto;
     flex: 1;
     min-height: 0;
     border-top: 1px solid var(--rule);
+  }
+  .ahead {
+    margin: 10px 0 0;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .making {
+    color: var(--accent);
+    animation: making 1.6s ease-in-out infinite;
+  }
+  @keyframes making {
+    50% {
+      opacity: 0.45;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .making {
+      animation: none;
+    }
   }
   .row {
     display: block;
@@ -373,11 +442,12 @@
   .row:hover {
     background: color-mix(in srgb, var(--sunk) 55%, transparent);
   }
+  /* The keyboard's place: an outline. The bar and the fill belong to the story that is open. */
   .row.cursor {
-    border-left-color: var(--accent);
-    background: var(--sunk);
+    box-shadow: inset 0 0 0 1px var(--faint);
   }
   .row.open {
+    border-left-color: var(--accent);
     background: var(--surface);
     box-shadow: inset 0 0 0 1px var(--rule);
   }
@@ -426,6 +496,7 @@
     stroke-width: 1.4;
     stroke-linecap: round;
   }
+  .distilled .rest,
   .distilled.stale svg {
     stroke: var(--faint);
   }

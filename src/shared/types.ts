@@ -213,6 +213,20 @@ export interface SearchHit {
 
 export type Thinking = 'none' | 'low' | 'high';
 
+/**
+ * Which threads are distilled before the reader opens them: every story of an edition as
+ * soon as it is shown, only the story after the one being read, or none.
+ */
+export type Ahead = 'edition' | 'next' | 'off';
+
+/**
+ * What set a digest off: the thread was opened, the reader asked, it was the next story in
+ * the list, or it was made ahead for an edition or for the front page.
+ */
+export type DistilWhy = 'opened' | 'asked' | 'ahead' | 'edition' | 'live';
+/** The reasons that mean a digest was made before its thread was opened. */
+export const MADE_AHEAD: readonly string[] = ['ahead', 'edition', 'live'];
+
 /** One look at the live front page, from arriving to leaving it or the app. */
 export interface LiveVisit {
   refreshes: number;
@@ -274,15 +288,6 @@ export interface EventRow {
   data: Record<string, unknown>;
 }
 
-export interface LiveStats {
-  visits: number;
-  seconds: number;
-  refreshes: number;
-  opened: number;
-  /** Visits that ended with no story opened. */
-  empty: number;
-}
-
 /**
  * The sections of an edition, one to a line, in the reader's order of interest. A line is a
  * short name, or a name and what belongs under it; the name is a heading, and what follows
@@ -319,8 +324,11 @@ export interface Settings {
   morningAt: string;
   eveningAt: string;
   autoDistil: boolean;
-  /** Distil the next story in the list while the open one is read. */
-  distilAhead: boolean;
+  distilAhead: Ahead;
+  /** On the front page, this many stories from the top are distilled ahead; 0 is none. */
+  distilLive: number;
+  /** How many threads are distilled ahead at the same time. */
+  distilAtOnce: number;
   autoDistilMin: number;
   /** Dollars the model may cost in any 24 hours; 0 is no limit. */
   dailyBudget: number;
@@ -334,10 +342,12 @@ export const DEFAULT_SETTINGS: Settings = {
   morningAt: '07:00',
   eveningAt: '17:00',
   autoDistil: true,
-  distilAhead: true,
+  distilAhead: 'edition',
+  distilLive: 10,
+  distilAtOnce: 10,
   autoDistilMin: 40,
   dailyBudget: 1,
-  thinking: 'low',
+  thinking: 'high',
   model: 'deepseek-flash',
   fontSize: 16,
 };
@@ -353,6 +363,53 @@ export interface Spend {
 
 export type View = 'digest' | 'original' | 'article';
 
+/** One day of the record, for the dashboard. */
+export interface DayStats {
+  /** Seconds spent reading threads, by view. */
+  reading: Record<View, number>;
+  /** Threads read for a second or more. */
+  threads: number;
+  /** Looks at the live front page, and how many of them ended with no story opened. */
+  visits: number;
+  visitsEmpty: number;
+  visitSeconds: number;
+  refreshes: number;
+  /** Dollars: digests made before their thread was opened, */
+  costAhead: number;
+  /** digests made when a thread was opened or the reader asked, */
+  costOpened: number;
+  /** and sorting editions into sections. */
+  costSorting: number;
+}
+
+/** How far the reader got with one edition. `read` and `skipped` do not overlap. */
+export interface EditionStats {
+  id: number;
+  /** When it was due, in seconds. */
+  day: number;
+  stories: number;
+  read: number;
+  skipped: number;
+}
+
+export interface SectionStats {
+  label: string;
+  stories: number;
+  read: number;
+  skipped: number;
+}
+
+export interface Stats {
+  days: DayStats[];
+  /** The editions due in the period, the oldest first. */
+  editions: EditionStats[];
+  /** The stories of those editions, by section, the largest first. */
+  sections: SectionStats[];
+  /** Threads distilled ahead in the period, and how many of them have been opened since. */
+  aheadMade: number;
+  aheadOpened: number;
+}
+
 /** Events the data process pushes to the renderer. */
 export type DataEvent =
   | { type: 'feed'; feed: FeedId; stories: Story[]; fetched: number }
@@ -365,7 +422,9 @@ export type DataEvent =
   | { type: 'edition'; id: number }
   | { type: 'edition-error'; message: string }
   | { type: 'article'; id: number; article: Article }
-  | { type: 'key'; present: boolean };
+  | { type: 'key'; present: boolean }
+  /** Distilling ahead: the threads at the model now, those in line, and why it stopped, if it did. */
+  | { type: 'ahead'; running: number[]; waiting: number[]; note: string };
 
 /** Calls the renderer can make on the data process. */
 export interface DataApi {
@@ -380,7 +439,7 @@ export interface DataApi {
   'digest.estimate': (id: number) => Estimate;
   'digest.run': (id: number) => void;
   'digest.running': (id: number) => boolean;
-  /** Distils a thread the reader is likely to open next, without marking it read. */
+  /** Distils the thread the reader is likely to open next, without marking it read. */
   'digest.ahead': (id: number) => void;
   'digest.flag': (id: number, statement: string, flagged: boolean) => void;
   /** `again` fetches the page once more, whatever is cached. */
@@ -409,10 +468,14 @@ export interface DataApi {
   'event.log': (kind: EventKind, story: number | null, data: Record<string, unknown>) => void;
   /** The newest events first, optionally of the kinds that start with `prefix`. */
   'event.recent': (limit: number, prefix?: string) => EventRow[];
-  'live.stats': (since: number) => LiveStats;
   'settings.get': () => Settings;
   'settings.set': (patch: Partial<Settings>) => Settings;
   'spend.total': () => Spend;
+  /**
+   * The record added up by day. `bounds` are where the days begin and the last one ends, in
+   * seconds (UTC), oldest first: the reader's own midnights, which the data process cannot know.
+   */
+  'stats.get': (bounds: number[]) => Stats;
   'key.present': () => boolean;
 }
 

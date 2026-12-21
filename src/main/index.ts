@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import {
   BrowserWindow,
+  Menu,
   MessageChannelMain,
   WebContentsView,
   app,
@@ -15,6 +16,7 @@ import {
   session,
   shell,
   utilityProcess,
+  type MenuItemConstructorOptions,
   type Session,
   type UtilityProcess,
   type WebContents,
@@ -22,6 +24,7 @@ import {
 import { isPrivateHost } from '@shared/hosts';
 import type { Rect } from '@shared/types';
 import dataProcessPath from '../data/index?modulePath';
+import iconPath from '../../build/icon.png?asset';
 
 if (process.env.NEWSAPP_USER_DATA) app.setPath('userData', process.env.NEWSAPP_USER_DATA);
 
@@ -253,8 +256,24 @@ async function captureVisit(contents = page?.webContents, held = visit): Promise
   data?.postMessage({ type: 'visited', story: held.story, url: held.url, finalUrl: current, html });
 }
 
-function showPage(url: string, rect: Rect, story: number | null): void {
+/** The window's zoom: the reader's text size as a share of the size the app is drawn for. */
+let zoom = 1;
+
+function setZoom(factor: number): void {
+  zoom = Math.min(2, Math.max(0.5, factor));
+  if (win && !win.isDestroyed()) win.webContents.setZoomFactor(zoom);
+  if (page && !page.webContents.isDestroyed()) page.webContents.setZoomFactor(zoom);
+}
+
+function showPage(url: string, at: Rect, story: number | null): void {
   if (!win || !isWeb(url)) return;
+  // The page measures itself in its own pixels; the view is placed in the window's.
+  const rect = {
+    x: Math.round(at.x * zoom),
+    y: Math.round(at.y * zoom),
+    width: Math.round(at.width * zoom),
+    height: Math.round(at.height * zoom),
+  };
   if (!page) {
     page = new WebContentsView({
       webPreferences: { session: articleSession(), sandbox: true, contextIsolation: true, nodeIntegration: false },
@@ -265,6 +284,7 @@ function showPage(url: string, rect: Rect, story: number | null): void {
     });
     // Once the page has loaded and its scripts have had a moment, keep a copy of it.
     page.webContents.on('did-finish-load', () => {
+      page?.webContents.setZoomFactor(zoom);
       if (captureTimer) clearTimeout(captureTimer);
       captureTimer = setTimeout(() => void captureVisit(), 1500);
     });
@@ -326,6 +346,8 @@ function createWindow(): void {
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 16 },
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#121c1a' : '#edf0ec',
+    // Linux takes the window's icon from here; macOS takes it from the app bundle.
+    icon: iconPath,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -362,6 +384,33 @@ function createWindow(): void {
   else void win.loadFile(join(__dirname, '../renderer/index.html'));
 }
 
+// ---- the menu
+
+/**
+ * The standard menu, except that the size commands change the reader's text size, which
+ * Settings also shows, where the stock ones zoom the window behind its back.
+ */
+function buildMenu(): void {
+  const size = (step: number) => (): void => win?.webContents.send('text-size', step);
+  const view: MenuItemConstructorOptions[] = [
+    { label: 'Bigger Text', accelerator: 'CommandOrControl+Plus', click: size(1) },
+    { label: 'Bigger Text', accelerator: 'CommandOrControl+=', click: size(1), visible: false, acceleratorWorksWhenHidden: true },
+    { label: 'Smaller Text', accelerator: 'CommandOrControl+-', click: size(-1) },
+    { label: 'Default Text Size', accelerator: 'CommandOrControl+0', click: size(0) },
+    { type: 'separator' },
+    { role: 'togglefullscreen' },
+  ];
+  if (!app.isPackaged) view.push({ type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' });
+  const template: MenuItemConstructorOptions[] = [
+    { role: 'editMenu' },
+    { label: 'View', submenu: view },
+    { role: 'windowMenu' },
+  ];
+  if (process.platform === 'darwin') template.unshift({ role: 'appMenu' });
+  else template.unshift({ role: 'fileMenu' });
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
 // ---- calls from the renderer
 
 ipcMain.on('data-port:request', (event) => {
@@ -389,6 +438,9 @@ ipcMain.on('page:show', (_event, url: string, rect: Rect, story: number | null) 
   showPage(url, rect, typeof story === 'number' ? story : null),
 );
 ipcMain.on('page:hide', () => hidePage());
+ipcMain.on('zoom:set', (_event, factor: unknown) => {
+  if (typeof factor === 'number' && Number.isFinite(factor)) setZoom(factor);
+});
 ipcMain.on('page:close', () => closePage());
 ipcMain.on('open-external', (_event, url: string) => {
   if (isWeb(url)) void shell.openExternal(url);
@@ -404,6 +456,9 @@ app.on('window-all-closed', () => {
 });
 
 void app.whenReady().then(() => {
+  // Run from the source tree, the app is Electron's own bundle and would wear its icon.
+  if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(iconPath);
+  buildMenu();
   startData();
   createWindow();
   app.on('activate', () => {

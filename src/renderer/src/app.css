@@ -24,6 +24,13 @@
   --e-qualifies: #985600;
   --e-corrects: #b82f24;
 
+  /* Chart series, in this order, and a grey for what is only context. Checked against the
+     surface for lightness, chroma, contrast and colour-blind separation; so are the dark ones. */
+  --s1: #2740c9;
+  --s2: #c26a00;
+  --s3: #0a8f7c;
+  --s0: #c3ccc6;
+
   --ui: 'Avenir Next', Avenir, -apple-system, system-ui, sans-serif;
   --read: Charter, 'Iowan Old Style', Georgia, serif;
   --code: 'SF Mono', ui-monospace, Menlo, monospace;
@@ -43,6 +50,11 @@
     --accent: #97a8ff;
     --accent-soft: #232d52;
     --on-accent: #0d1330;
+
+    --s1: #6f86f0;
+    --s2: #cf8320;
+    --s3: #2fa896;
+    --s0: #3a4b46;
 
     --k-claim: #e2e9e4;
     --k-experience: #54cbb8;

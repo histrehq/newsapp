@@ -39,7 +39,9 @@ const callDeepSeek: ModelCall = async (request) => {
     // JSON mode. DeepSeek has no strict schema for replies, so the shape is checked by us.
     output: Output.json(),
     reasoning: request.thinking,
-    maxOutputTokens: 48_000,
+    // Thinking counts as output. A thread of 800 comments has used 45,000 tokens at the highest
+    // setting, and a reply cut off is paid for twice; the provider allows far more than this.
+    maxOutputTokens: 96_000,
     maxRetries: 2,
     timeout: { totalMs: 15 * 60_000 },
     onError: ({ error }) => {

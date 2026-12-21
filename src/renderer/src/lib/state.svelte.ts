@@ -34,6 +34,10 @@ function visitData({ id: _id, ...data }: LiveVisit & { id: number | null }): Rec
 const BEAT = 15;
 /** After this many seconds with no key or pointer, the reader is taken to be away. */
 const IDLE_AFTER = 120;
+/** The text size the app is drawn for, in pixels, and the sizes the reader may choose. */
+const BASE_TEXT = 16;
+export const MIN_TEXT = 14;
+export const MAX_TEXT = 22;
 
 class AppState {
   /** The edition shown, counted back from the one most recently due. */
@@ -77,6 +81,10 @@ class AppState {
   stories = $state.raw<Story[]>([]);
   /** The story under the keyboard cursor. */
   cursor = $state<number | null>(null);
+  /** The cursor is drawn once the keyboard has moved it; until then only the open story is marked. */
+  cursorShown = $state(false);
+  /** Distilling ahead: the threads at the model now, those in line, and why it stopped, if it did. */
+  ahead = $state.raw<{ running: number[]; waiting: number[]; note: string }>({ running: [], waiting: [], note: '' });
 
   openId = $state<number | null>(null);
   thread = $state.raw<Thread | null>(null);
@@ -100,7 +108,7 @@ class AppState {
   /** Set by the original view: moves to the next or previous top-level comment. */
   stepComment: ((direction: 1 | -1) => void) | null = null;
 
-  overlay = $state<'search' | 'settings' | null>(null);
+  overlay = $state<'search' | 'settings' | 'dashboard' | null>(null);
   settings = $state<Settings>({ ...DEFAULT_SETTINGS });
   keyPresent = $state(false);
 
@@ -111,6 +119,8 @@ class AppState {
   async init(): Promise<void> {
     api.on((event) => this.handle(event));
     this.settings = await api.call('settings.get');
+    api.setZoom(this.settings.fontSize / BASE_TEXT);
+    api.onTextSize((step) => this.stepTextSize(step));
     this.keyPresent = await api.call('key.present');
     this.track('app.start', null, { online: navigator.onLine });
     api.onActive((active) => (active ? this.windowShown() : this.windowHidden()));
@@ -316,6 +326,9 @@ class AppState {
   cameOnline(): void {
     if (this.mode === 'edition' && this.slotAgo === 0 && !this.edition && !this.editionMaking && this.keyPresent) {
       this.makeEdition();
+    } else if (this.mode === 'edition' && this.edition) {
+      // Showing the edition again starts on the digests that could not be made ahead.
+      void this.showSlot(this.slotAgo, false);
     }
     if (this.threadError) this.refreshThread();
   }
@@ -486,9 +499,16 @@ class AppState {
     return { row: row || null, topic };
   }
 
+  /** Draws the cursor where it is, if it was not drawn. True when that is all the key press did. */
+  revealCursor(): boolean {
+    if (this.cursorShown) return false;
+    this.cursorShown = true;
+    return this.cursor !== null && this.cursor !== this.openId;
+  }
+
   moveCursor(by: number): void {
     const count = this.mode === 'live' ? Math.min(this.liveShown, this.stories.length) : this.stories.length;
-    if (count === 0) return;
+    if (count === 0 || this.revealCursor()) return;
     const at = this.stories.findIndex((s) => s.id === this.cursor);
     const next = Math.min(count - 1, Math.max(0, at + by));
     this.cursor = this.stories[next].id;
@@ -557,7 +577,7 @@ class AppState {
 
   /** Asks for the digest of the story the reader is likely to open after `id`. */
   private distilAhead(id: number): void {
-    if (!this.settings.distilAhead || !this.keyPresent || this.mode !== 'edition') return;
+    if (this.settings.distilAhead !== 'next' || !this.keyPresent || this.mode !== 'edition') return;
     const at = this.stories.findIndex((s) => s.id === id);
     if (at < 0) return;
     const next = this.stories.slice(at + 1).find((s) => s.opened === null && !s.skipped);
@@ -663,9 +683,20 @@ class AppState {
 
   // ---- settings
 
+  /** Bigger (1) or smaller (-1) text, or the default (0): what the menu's size commands do. */
+  stepTextSize(step: number): void {
+    const size = step === 0 ? DEFAULT_SETTINGS.fontSize : this.settings.fontSize + step;
+    const fontSize = Math.min(MAX_TEXT, Math.max(MIN_TEXT, size));
+    if (fontSize !== this.settings.fontSize) void this.saveSettings({ fontSize });
+  }
+
   async saveSettings(patch: Partial<Settings>): Promise<void> {
     this.settings = await api.call('settings.set', patch);
     this.track('settings', null, patch);
+    // The whole window is drawn larger or smaller, so that every text keeps its proportion.
+    if (patch.fontSize !== undefined) api.setZoom(this.settings.fontSize / BASE_TEXT);
+    // Turned on while an edition is shown: start on it now.
+    if (patch.distilAhead === 'edition' && this.mode === 'edition') void this.showSlot(this.slotAgo, false);
     if (patch.morningAt !== undefined || patch.eveningAt !== undefined) {
       // Other delivery times: the edition most recently due may be another one now.
       this.armDue();
@@ -749,10 +780,13 @@ class AppState {
         // The page the reader just visited gave reader mode an article it did not have.
         if (event.id === this.openId) this.article = event.article;
         return;
+      case 'ahead':
+        this.ahead = event;
+        return;
       case 'key':
         this.keyPresent = event.present;
-        // A first key lets today's edition be made.
-        if (event.present && !this.edition && this.mode === 'edition') void this.showSlot(this.slotAgo, false);
+        // A first key lets today's edition be made, and one already made be distilled.
+        if (event.present && this.mode === 'edition') void this.showSlot(this.slotAgo, false);
         return;
     }
   }

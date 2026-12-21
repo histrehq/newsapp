@@ -1,18 +1,25 @@
 <script lang="ts">
-  import type { LiveStats, Spend, Thinking } from '@shared/types';
-  import { duration, money, plural, tokens } from '../lib/format';
-  import { api, app } from '../lib/state.svelte';
+  import type { Ahead, Spend, Thinking } from '@shared/types';
+  import { money, plural, tokens } from '../lib/format';
+  import { MAX_TEXT, MIN_TEXT, api, app } from '../lib/state.svelte';
 
   let key = $state('');
   let keyNote = $state('');
   let spend = $state<Spend | null>(null);
 
-  let visits = $state<LiveStats | null>(null);
-
   $effect(() => {
     void api.call('spend.total').then((s) => (spend = s));
-    void api.call('live.stats', Math.floor(Date.now() / 1000) - 7 * 86_400).then((s) => (visits = s));
   });
+
+  const AHEAD: { id: Ahead; label: string }[] = [
+    { id: 'edition', label: 'Every story of an edition, as soon as it arrives' },
+    { id: 'next', label: 'Only the story after the one I am reading' },
+    { id: 'off', label: 'Nothing' },
+  ];
+  const whole = (value: string, least: number, most: number, fallback: number): number => {
+    const n = Math.round(Number(value));
+    return Number.isFinite(n) && value.trim() !== '' ? Math.min(most, Math.max(least, n)) : fallback;
+  };
 
   async function saveKey(): Promise<void> {
     const ok = await api.setKey(key);
@@ -105,25 +112,6 @@
     </section>
 
     <section>
-      <h3>Front page visits</h3>
-      <p class="help">
-        The front page as it is now stays one key away, and every look at it is counted here, on
-        this Mac only.
-      </p>
-      {#if visits}
-        <p class="state num">
-          {#if visits.visits === 0}
-            None in the last 7 days.
-          {:else}
-            Last 7 days: {plural(visits.visits, 'visit')}, {duration(visits.seconds)},
-            {plural(visits.refreshes, 'refresh', 'refreshes')}, {plural(visits.opened, 'story opened', 'stories opened')}.
-            {visits.empty} of {visits.visits} ended with nothing opened.
-          {/if}
-        </p>
-      {/if}
-    </section>
-
-    <section>
       <h3>Distilling</h3>
       <label class="check">
         <input
@@ -132,14 +120,6 @@
           onchange={(e) => void app.saveSettings({ autoDistil: e.currentTarget.checked })}
         />
         Distil a thread when I open it
-      </label>
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={app.settings.distilAhead}
-          onchange={(e) => void app.saveSettings({ distilAhead: e.currentTarget.checked })}
-        />
-        Distil the next story while I read this one, so it is ready
       </label>
       <label class="field">
         <span>Only threads with at least</span>
@@ -173,6 +153,46 @@
             <option value={t.id}>{t.label}</option>
           {/each}
         </select>
+      </label>
+
+      <h4>Ahead of time</h4>
+      <p class="help">
+        A digest can take a minute or more to make. Made ahead, it is there when you open the story.
+        Distilling ahead stops at four fifths of the daily budget below, so that a thread you open
+        can still be distilled; the dashboard shows what it costs.
+      </p>
+      <label class="field">
+        <span>Distil ahead</span>
+        <select
+          value={app.settings.distilAhead}
+          onchange={(e) => void app.saveSettings({ distilAhead: e.currentTarget.value as Ahead })}
+        >
+          {#each AHEAD as a (a.id)}
+            <option value={a.id}>{a.label}</option>
+          {/each}
+        </select>
+      </label>
+      <label class="field">
+        <span>On the front page, the top</span>
+        <input
+          type="number"
+          min="0"
+          max="30"
+          value={app.settings.distilLive}
+          onchange={(e) => void app.saveSettings({ distilLive: whole(e.currentTarget.value, 0, 30, 10) })}
+        />
+        <span>{app.settings.distilLive > 0 ? 'stories, when I look at it' : 'none'}</span>
+      </label>
+      <label class="field">
+        <span>At the same time</span>
+        <input
+          type="number"
+          min="1"
+          max="20"
+          value={app.settings.distilAtOnce}
+          onchange={(e) => void app.saveSettings({ distilAtOnce: whole(e.currentTarget.value, 1, 20, 10) })}
+        />
+        <span>{app.settings.distilAtOnce === 1 ? 'thread' : 'threads'}</span>
       </label>
     </section>
 
@@ -209,6 +229,7 @@
             : ''}.
           In all: {plural(spend.runs, 'request')}, {tokens(spend.tokensIn)} tokens sent,
           {tokens(spend.tokensOut)} received, {spend.runs === 0 ? 'nothing spent' : spend.cost < 0.005 ? money(spend.cost) : `about ${money(spend.cost)}`}.
+          <button class="link" onclick={() => (app.overlay = 'dashboard')}>Cost by day</button>
         </p>
       {/if}
     </section>
@@ -219,14 +240,15 @@
         <span>Text size</span>
         <input
           type="range"
-          min="14"
-          max="22"
+          min={MIN_TEXT}
+          max={MAX_TEXT}
           step="1"
           value={app.settings.fontSize}
           oninput={(e) => void app.saveSettings({ fontSize: Number(e.currentTarget.value) })}
         />
         <span class="num">{app.settings.fontSize} px</span>
       </label>
+      <p class="help">The whole window is drawn to match. Cmd + and Cmd − do the same; Cmd 0 goes back to 16 px.</p>
     </section>
   </div>
 </div>
@@ -269,6 +291,11 @@
   h3 {
     margin: 0 0 6px;
     font-size: 15px;
+    font-weight: 600;
+  }
+  h4 {
+    margin: 18px 0 0;
+    font-size: 13px;
     font-weight: 600;
   }
   .help {

@@ -54,4 +54,8 @@ contextBridge.exposeInMainWorld('newsapp', {
     ipcRenderer.on('window:active', (_event, active: boolean) => listener(active));
   },
   idleSeconds: (): Promise<number> => ipcRenderer.invoke('idle:seconds'),
+  setZoom: (factor: number): void => ipcRenderer.send('zoom:set', factor),
+  onTextSize(listener: (step: number) => void): void {
+    ipcRenderer.on('text-size', (_event, step: number) => listener(step));
+  },
 });
